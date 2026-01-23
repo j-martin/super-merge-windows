@@ -13,10 +13,10 @@ browser.action.onClicked.addListener(async () => {
       ["normal", "popup"].map((windowType) =>
         browser.tabs.query({
           currentWindow,
-          windowType,
-        }),
-      ),
-    ),
+          windowType
+        })
+      )
+    )
   ]);
 
   tabs = tabs.flat();
@@ -39,8 +39,8 @@ browser.action.onClicked.addListener(async () => {
     uniqueTabs.map((tab) => tab.id),
     {
       windowId: currentWindow.id,
-      index: -1,
-    },
+      index: -1
+    }
   );
 
   for (const tab of uniqueTabs) {
@@ -52,6 +52,9 @@ browser.action.onClicked.addListener(async () => {
         await browser.tabs.remove(tab.id);
         break
       }
+    }
+    if (tab.title?.startsWith("Redirect")) {
+      await browser.tabs.remove(tab.id);
     }
   }
 });
