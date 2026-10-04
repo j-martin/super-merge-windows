@@ -58,3 +58,26 @@ browser.action.onClicked.addListener(async () => {
     }
   }
 });
+
+browser.commands.onCommand.addListener(async (command, tab) => {
+  if (command !== "keep-only-active-tab") {
+    return;
+  }
+
+  const currentWindowId = tab?.windowId ?? (await browser.windows.getCurrent()).id;
+  const activeTabId = tab?.id ?? (await browser.tabs.query({active: true, windowId: currentWindowId}))[0]?.id;
+  const allWindows = await browser.windows.getAll();
+
+  await Promise.all(
+    allWindows
+      .filter((window) => window.id !== currentWindowId)
+      .map((window) => browser.windows.remove(window.id))
+  );
+
+  const currentWindowTabs = await browser.tabs.query({windowId: currentWindowId});
+  await Promise.all(
+    currentWindowTabs
+      .filter((currentTab) => currentTab.id !== activeTabId)
+      .map((currentTab) => browser.tabs.remove(currentTab.id))
+  );
+});
