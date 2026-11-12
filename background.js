@@ -3,6 +3,7 @@ const browser = globalThis.browser ?? globalThis.chrome;
 const closePatterns = [
   "chrome://newtab/",
   /https:\/\/.*.slack.com\/archives\/.*/,
+  /^https:\/\/accounts\.google\.com\/info\/sessionexpired/,
 ]
 
 browser.action.onClicked.addListener(async () => {
