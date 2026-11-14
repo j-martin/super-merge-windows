@@ -20,6 +20,7 @@ _main() {
 
   zip -r "${archive}" . \
     -x '*.git/*' \
+    -x '.github/*' \
     -x '.idea/*' \
     -x "${archive}" \
     -x '*.DS_Store' \

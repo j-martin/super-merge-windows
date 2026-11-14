@@ -1,0 +1,10 @@
+{
+  "browser": {
+    "browserName": "chromium",
+    "isolated": true,
+    "launchOptions": {
+      "channel": "chromium",
+      "args": ["--disable-extensions-except=.", "--load-extension=."]
+    }
+  }
+}
