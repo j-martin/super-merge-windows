@@ -12,6 +12,53 @@ const closePatterns = [
 
 const unsavedGroup = {title: "Unsaved", color: "red"};
 
+const mergeWindowsId = "merge-windows";
+const lockedWindowIdsKey = "lockedWindowIds";
+const unlockedTitle = "Lock this window so it is not merged";
+const lockedTitle = "Unlock this window so it can be merged";
+
+/**
+ * Returns the IDs of windows that are excluded from merging.
+ */
+const getLockedWindowIds = async () => {
+  const {[lockedWindowIdsKey]: ids = []} = await browser.storage.session.get(lockedWindowIdsKey);
+  return new Set(ids);
+};
+
+/**
+ * Persists the IDs of windows that are excluded from merging.
+ */
+const saveLockedWindowIds = (ids) => browser.storage.session.set({[lockedWindowIdsKey]: [...ids]});
+
+/**
+ * Shows a lock badge on the toolbar button when the given window is locked.
+ */
+const updateBadge = async (windowId) => {
+  if (windowId === browser.windows.WINDOW_ID_NONE) {
+    return;
+  }
+  const locked = (await getLockedWindowIds()).has(windowId);
+  await Promise.all([
+    browser.action.setBadgeText({text: locked ? "L" : ""}),
+    browser.action.setTitle({title: locked ? lockedTitle : unlockedTitle})
+  ]);
+};
+
+/**
+ * Locks or unlocks a window. Locked windows are never merged into another window or closed by
+ * the keep-only-active-tab command.
+ */
+const toggleWindowLock = async (windowId) => {
+  const lockedWindowIds = await getLockedWindowIds();
+  if (lockedWindowIds.has(windowId)) {
+    lockedWindowIds.delete(windowId);
+  } else {
+    lockedWindowIds.add(windowId);
+  }
+  await saveLockedWindowIds(lockedWindowIds);
+  await updateBadge(windowId);
+};
+
 /**
  * Runs inside the page. Fields recorded by content.js are checked first because frameworks such as React
  * sync the value attribute with the typed value, which makes defaultValue useless. Tabs opened before the
@@ -90,7 +137,10 @@ const highlightUnsavedTabs = async (tabs, windowId) => {
   await browser.tabGroups.update(groupId, unsavedGroup);
 };
 
-browser.action.onClicked.addListener(async () => {
+/**
+ * Removes duplicates, sorts and moves the tabs of every unlocked window into the current window.
+ */
+const mergeWindows = async () => {
   let [currentWindow, ...tabs] = await Promise.all([
     browser.windows.getCurrent(),
 
@@ -104,7 +154,8 @@ browser.action.onClicked.addListener(async () => {
     )
   ]);
 
-  tabs = tabs.flat();
+  const lockedWindowIds = await getLockedWindowIds();
+  tabs = tabs.flat().filter((tab) => tab.windowId === currentWindow.id || !lockedWindowIds.has(tab.windowId));
 
   const uniqueTabs = [];
   const unsavedTabs = new Set();
@@ -144,20 +195,19 @@ browser.action.onClicked.addListener(async () => {
   }
 
   await highlightUnsavedTabs([...unsavedTabs], currentWindow.id);
-});
+};
 
-browser.commands.onCommand.addListener(async (command, tab) => {
-  if (command !== "keep-only-active-tab") {
-    return;
-  }
-
+/**
+ * Closes every other window (except locked ones) and every other tab in the current window.
+ */
+const keepOnlyActiveTab = async (tab) => {
   const currentWindowId = tab?.windowId ?? (await browser.windows.getCurrent()).id;
   const activeTabId = tab?.id ?? (await browser.tabs.query({active: true, windowId: currentWindowId}))[0]?.id;
-  const allWindows = await browser.windows.getAll();
+  const [allWindows, lockedWindowIds] = await Promise.all([browser.windows.getAll(), getLockedWindowIds()]);
 
   await Promise.all(
     allWindows
-      .filter((window) => window.id !== currentWindowId)
+      .filter((window) => window.id !== currentWindowId && !lockedWindowIds.has(window.id))
       .map((window) => browser.windows.remove(window.id))
   );
 
@@ -167,4 +217,40 @@ browser.commands.onCommand.addListener(async (command, tab) => {
       .filter((currentTab) => currentTab.id !== activeTabId)
       .map((currentTab) => browser.tabs.remove(currentTab.id))
   );
+};
+
+browser.action.onClicked.addListener(async (tab) => {
+  await toggleWindowLock(tab.windowId);
 });
+
+browser.commands.onCommand.addListener(async (command, tab) => {
+  if (command === "keep-only-active-tab") {
+    await keepOnlyActiveTab(tab);
+  } else if (command === mergeWindowsId) {
+    await mergeWindows();
+  }
+});
+
+browser.runtime.onInstalled.addListener(() => {
+  browser.contextMenus.create({
+    id: mergeWindowsId,
+    title: "Merge windows",
+    contexts: ["action"]
+  });
+});
+
+browser.contextMenus.onClicked.addListener(async (info) => {
+  if (info.menuItemId === mergeWindowsId) {
+    await mergeWindows();
+  }
+});
+
+browser.windows.onRemoved.addListener(async (windowId) => {
+  const lockedWindowIds = await getLockedWindowIds();
+  if (lockedWindowIds.delete(windowId)) {
+    await saveLockedWindowIds(lockedWindowIds);
+  }
+});
+
+browser.windows.onFocusChanged.addListener(updateBadge);
+browser.tabs.onActivated.addListener(({windowId}) => updateBadge(windowId));

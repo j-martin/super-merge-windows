@@ -11,15 +11,18 @@ Super Merge Windows is a Manifest V3 Chrome extension (fork of sindresorhus/merg
 
 ## Architecture
 
-All logic is in `background.js`, which runs as a module service worker (declared in `manifest.json` under `background`). It has two entry points:
+All logic is in `background.js`, which runs as a module service worker (declared in `manifest.json` under `background`). Entry points:
 
-1. **`browser.action.onClicked`** (toolbar button): queries tabs across all `normal` and `popup` windows and closes duplicate URLs (the first tab with each URL is kept). It sorts the remaining tabs by URL and moves them into the current window. It then pins tabs again (moving tabs unpins them) and auto-closes tabs that match `closePatterns` or have titles starting with `"Redirect"`.
-2. **`browser.commands.onCommand`**: handles the `keep-only-active-tab` command. It closes every other window and every other tab in the current window. Keyboard shortcuts are defined in `manifest.json` under `commands`, and the command name must match the string checked in `background.js`.
+1. **`mergeWindows`** (`merge-windows` command and the "Merge windows" toolbar context menu): queries tabs across all `normal` and `popup` windows, skipping locked windows other than the current one. It closes duplicate URLs (the first tab with each URL is kept), sorts the remaining tabs by URL and moves them into the current window. It then pins tabs again (moving tabs unpins them) and auto-closes tabs that match `closePrefixes`/`closePatterns` or have titles starting with `"Redirect"`.
+2. **`browser.action.onClicked`** (toolbar button): locks or unlocks the current window. Locked window IDs live in `browser.storage.session`, and the badge shows `L` while a locked window is focused.
+3. **`keep-only-active-tab`** command: closes every other unlocked window and every other tab in the current window.
+
+Keyboard shortcuts are defined in `manifest.json` under `commands`, and command names must match the strings checked in `background.js`.
 
 ## Conventions
 
 - Use the `browser` alias (`globalThis.browser ?? globalThis.chrome`) instead of `chrome.*` directly.
 - To auto-close more URLs during a merge, add a string or RegExp to `closePatterns` at the top of `background.js`.
-- If a new feature needs extra Chrome APIs, add them to `permissions` in `manifest.json` (only `tabs` is used today). Update `PRIVACY.md` if the feature changes how data is handled.
+- If a new feature needs extra Chrome APIs, add them to `permissions` in `manifest.json` (`tabs`, `scripting`, `tabGroups`, `storage` and `contextMenus` are used today). Update `PRIVACY.md` if the feature changes how data is handled.
 - Bump `version` in `manifest.json` for each release.
 - Commit messages use Conventional Commits style (`feat: ...`).

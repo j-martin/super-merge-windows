@@ -10,3 +10,6 @@ In short: The extension does not collect any personal information that the
 extension may have access to. No information is sent back to any external
 server, ever. All the information the extension can access, are never shared
 with any third-party or even saved somewhere externally.
+
+The IDs of windows you lock are kept in the browser's local session storage
+only, and are cleared when the browser restarts.
