@@ -13,9 +13,11 @@ const closePatterns = [
 const unsavedGroup = {title: "Unsaved", color: "red"};
 
 const mergeWindowsId = "merge-windows";
+const lockWindowId = "lock-window";
+const toggleWindowLockId = "toggle-window-lock";
 const lockedWindowIdsKey = "lockedWindowIds";
-const unlockedTitle = "Lock this window so it is not merged";
-const lockedTitle = "Unlock this window so it can be merged";
+const unlockedTitle = "Merge windows";
+const lockedTitle = "Merge windows (this window is locked)";
 
 /**
  * Returns the IDs of windows that are excluded from merging.
@@ -31,7 +33,8 @@ const getLockedWindowIds = async () => {
 const saveLockedWindowIds = (ids) => browser.storage.session.set({[lockedWindowIdsKey]: [...ids]});
 
 /**
- * Shows a lock badge on the toolbar button when the given window is locked.
+ * Shows a lock badge on the toolbar button and checks the "Lock this window" menu item when the given
+ * window is locked.
  */
 const updateBadge = async (windowId) => {
   if (windowId === browser.windows.WINDOW_ID_NONE) {
@@ -40,13 +43,14 @@ const updateBadge = async (windowId) => {
   const locked = (await getLockedWindowIds()).has(windowId);
   await Promise.all([
     browser.action.setBadgeText({text: locked ? "L" : ""}),
-    browser.action.setTitle({title: locked ? lockedTitle : unlockedTitle})
+    browser.action.setTitle({title: locked ? lockedTitle : unlockedTitle}),
+    browser.contextMenus.update(lockWindowId, {checked: locked})
   ]);
 };
 
 /**
- * Locks or unlocks a window. Locked windows are never merged into another window or closed by
- * the keep-only-active-tab command.
+ * Locks or unlocks a window and returns whether it is now locked. Locked windows are never merged into
+ * another window or closed by the keep-only-active-tab command.
  */
 const toggleWindowLock = async (windowId) => {
   const lockedWindowIds = await getLockedWindowIds();
@@ -57,6 +61,7 @@ const toggleWindowLock = async (windowId) => {
   }
   await saveLockedWindowIds(lockedWindowIds);
   await updateBadge(windowId);
+  return lockedWindowIds.has(windowId);
 };
 
 /**
@@ -138,6 +143,65 @@ const highlightUnsavedTabs = async (tabs, windowId) => {
 };
 
 /**
+ * Runs inside the page. Shows a message in the corner of the page and removes it after a few seconds.
+ */
+const showToast = (message, durationMs) => {
+  const toast = document.createElement("div");
+  toast.textContent = message;
+  toast.style.cssText = [
+    "all: initial",
+    "position: fixed",
+    "top: 16px",
+    "right: 16px",
+    "z-index: 2147483647",
+    "padding: 10px 16px",
+    "border-radius: 8px",
+    "background: rgba(32, 33, 36, 0.92)",
+    "color: #fff",
+    "font: 14px system-ui, sans-serif",
+    "box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3)",
+    "transition: opacity 300ms",
+  ].join(";");
+  document.documentElement.append(toast);
+  setTimeout(() => {
+    toast.style.opacity = "0";
+    setTimeout(() => toast.remove(), 300);
+  }, durationMs);
+};
+
+/**
+ * Shows a temporary message in the active tab of the given window. Pages where scripts cannot run, such as
+ * chrome:// pages, show nothing.
+ */
+const showWindowToast = async (windowId, message) => {
+  const [activeTab] = await browser.tabs.query({active: true, windowId});
+  if (!activeTab) {
+    return;
+  }
+  try {
+    await browser.scripting.executeScript({
+      target: {tabId: activeTab.id},
+      func: showToast,
+      args: [message, 3000]
+    });
+  } catch (error) {
+    console.warn(`Could not show message in tab ${activeTab.id}`, error);
+  }
+};
+
+/**
+ * Shows a temporary message in the active tab of the given window counting the other locked windows
+ * that were left untouched. Does nothing when no other window is locked.
+ */
+const showLockedWindowsToast = async (windowId, lockedWindowIds) => {
+  const count = [...lockedWindowIds].filter((id) => id !== windowId).length;
+  if (count === 0) {
+    return;
+  }
+  await showWindowToast(windowId, count === 1 ? "1 locked window was skipped" : `${count} locked windows were skipped`);
+};
+
+/**
  * Removes duplicates, sorts and moves the tabs of every unlocked window into the current window.
  */
 const mergeWindows = async () => {
@@ -195,6 +259,7 @@ const mergeWindows = async () => {
   }
 
   await highlightUnsavedTabs([...unsavedTabs], currentWindow.id);
+  await showLockedWindowsToast(currentWindow.id, lockedWindowIds);
 };
 
 /**
@@ -217,10 +282,11 @@ const keepOnlyActiveTab = async (tab) => {
       .filter((currentTab) => currentTab.id !== activeTabId)
       .map((currentTab) => browser.tabs.remove(currentTab.id))
   );
+  await showLockedWindowsToast(currentWindowId, lockedWindowIds);
 };
 
-browser.action.onClicked.addListener(async (tab) => {
-  await toggleWindowLock(tab.windowId);
+browser.action.onClicked.addListener(async () => {
+  await mergeWindows();
 });
 
 browser.commands.onCommand.addListener(async (command, tab) => {
@@ -228,20 +294,29 @@ browser.commands.onCommand.addListener(async (command, tab) => {
     await keepOnlyActiveTab(tab);
   } else if (command === mergeWindowsId) {
     await mergeWindows();
+  } else if (command === toggleWindowLockId) {
+    const windowId = tab?.windowId ?? (await browser.windows.getCurrent()).id;
+    const locked = await toggleWindowLock(windowId);
+    await showWindowToast(windowId, locked ? "Window locked" : "Window unlocked");
   }
 });
 
-browser.runtime.onInstalled.addListener(() => {
+browser.runtime.onInstalled.addListener(async () => {
+  // Menus survive extension updates, so remove the items of the previous version before creating them again.
+  await browser.contextMenus.removeAll();
   browser.contextMenus.create({
-    id: mergeWindowsId,
-    title: "Merge windows",
+    id: lockWindowId,
+    title: "Lock this window",
+    type: "checkbox",
     contexts: ["action"]
   });
+  const currentWindow = await browser.windows.getCurrent();
+  await updateBadge(currentWindow.id);
 });
 
-browser.contextMenus.onClicked.addListener(async (info) => {
-  if (info.menuItemId === mergeWindowsId) {
-    await mergeWindows();
+browser.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === lockWindowId) {
+    await toggleWindowLock(tab?.windowId ?? (await browser.windows.getCurrent()).id);
   }
 });
 

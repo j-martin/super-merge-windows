@@ -13,7 +13,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Lock this window so it is not merged",
+    "default_title": "Merge windows",
     "default_icon": "icon.png"
   },
   "permissions": [
@@ -43,16 +43,23 @@
     "keep-only-active-tab": {
       "suggested_key": {
         "default": "Ctrl+Shift+X",
-        "mac": "Command+Shift+X"
+        "mac": "Command+MacCtrl+L"
       },
       "description": "Close all other windows and tabs, keeping only the active tab"
     },
     "merge-windows": {
       "suggested_key": {
         "default": "Alt+Shift+M",
-        "mac": "Alt+Shift+M"
+        "mac": "Command+Shift+L"
       },
       "description": "Remove duplicates, sort and merge the tabs of all unlocked windows into the current window"
+    },
+    "toggle-window-lock": {
+      "suggested_key": {
+        "default": "Alt+Shift+L",
+        "mac": "Command+MacCtrl+K"
+      },
+      "description": "Lock or unlock the current window so it is not merged"
     }
   }
 }

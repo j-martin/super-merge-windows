@@ -13,8 +13,8 @@ Super Merge Windows is a Manifest V3 Chrome extension (fork of sindresorhus/merg
 
 All logic is in `background.js`, which runs as a module service worker (declared in `manifest.json` under `background`). Entry points:
 
-1. **`mergeWindows`** (`merge-windows` command and the "Merge windows" toolbar context menu): queries tabs across all `normal` and `popup` windows, skipping locked windows other than the current one. It closes duplicate URLs (the first tab with each URL is kept), sorts the remaining tabs by URL and moves them into the current window. It then pins tabs again (moving tabs unpins them) and auto-closes tabs that match `closePrefixes`/`closePatterns` or have titles starting with `"Redirect"`.
-2. **`browser.action.onClicked`** (toolbar button): locks or unlocks the current window. Locked window IDs live in `browser.storage.session`, and the badge shows `L` while a locked window is focused.
+1. **`mergeWindows`** (`browser.action.onClicked` toolbar button and `merge-windows` command): queries tabs across all `normal` and `popup` windows, skipping locked windows other than the current one. It closes duplicate URLs (the first tab with each URL is kept), sorts the remaining tabs by URL and moves them into the current window. It then pins tabs again (moving tabs unpins them) and auto-closes tabs that match `closePrefixes`/`closePatterns` or have titles starting with `"Redirect"`.
+2. **`toggleWindowLock`** (`toggle-window-lock` command and the "Lock this window" checkbox in the toolbar button's context menu): locks or unlocks the current window. Locked window IDs live in `browser.storage.session`, and the badge shows `L` and the menu item is checked while a locked window is focused.
 3. **`keep-only-active-tab`** command: closes every other unlocked window and every other tab in the current window.
 
 Keyboard shortcuts are defined in `manifest.json` under `commands`, and command names must match the strings checked in `background.js`.
