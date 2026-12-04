@@ -11,11 +11,13 @@ Super Merge Windows is a Manifest V3 Chrome extension (fork of sindresorhus/merg
 
 ## Architecture
 
-All logic is in `background.js`, which runs as a module service worker (declared in `manifest.json` under `background`). Entry points:
+All tab logic is in `background.js`, which runs as a module service worker (declared in `manifest.json` under `background`). The toolbar button opens `popup.html`/`popup.js`, a keyboard-driven menu that sends `{type, windowId}` messages to `handlePopupMessage` in `background.js`. The popup's message types must match the strings checked there. The popup reads lock state straight from `window-locks.js` (shared with `background.js`) instead of messaging, so opening the menu never waits for the service worker to wake up. Entry points:
 
-1. **`mergeWindows`** (`browser.action.onClicked` toolbar button and `merge-windows` command): queries tabs across all `normal` and `popup` windows, skipping locked windows other than the current one. It closes duplicate URLs (the first tab with each URL is kept), sorts the remaining tabs by URL and moves them into the current window. It then pins tabs again (moving tabs unpins them) and auto-closes tabs that match `closePrefixes`/`closePatterns` or have titles starting with `"Redirect"`.
-2. **`toggleWindowLock`** (`toggle-window-lock` command and the "Lock this window" checkbox in the toolbar button's context menu): locks or unlocks the current window. Locked window IDs live in `browser.storage.session`, and the badge shows `L` and the menu item is checked while a locked window is focused.
-3. **`keep-only-active-tab`** command: closes every other unlocked window and every other tab in the current window.
+1. **`mergeWindows`** ("Merge windows" in the popup and `merge-windows` command): queries tabs across all `normal` and `popup` windows, skipping locked windows other than the current one. It closes duplicate URLs (the first tab with each URL is kept), sorts the remaining tabs by URL and moves them into the current window. It then pins tabs again (moving tabs unpins them) and auto-closes tabs that match `closePrefixes`/`closePatterns` or have titles starting with `"Redirect"`.
+2. **`toggleWindowLock`** (`toggle-window-lock` command and the popup menu and the "Lock this window" checkbox in the toolbar button's right-click menu): locks or unlocks the current window. Locked window IDs live in `browser.storage.session` (see `window-locks.js`), and the badge shows `L` and the menu item is checked while a locked window is focused.
+3. **`keepOnlyActiveTab`** ("Keep only active tab" in both menus and the `keep-only-active-tab` command): after a confirmation in the popup that counts what will be closed (`previewKeepOnlyActiveTab`), closes every other unlocked window and every other tab in the current window. Every entry point must go through the confirmation.
+4. **`closeTabsByDomain`** ("Close tabs by domain…" in the popup): the popup lists domains from `listDomains`, the user selects some with `Space`, and the matching tabs of the current and unlocked windows are closed. Tabs with unsaved text are kept and grouped.
+5. **`moveTabToLockedWindow`** ("Move tab to a new locked window" in both menus): moves the active tab into a new window and locks it.
 
 Keyboard shortcuts are defined in `manifest.json` under `commands`, and command names must match the strings checked in `background.js`.
 
@@ -24,5 +26,6 @@ Keyboard shortcuts are defined in `manifest.json` under `commands`, and command 
 - Use the `browser` alias (`globalThis.browser ?? globalThis.chrome`) instead of `chrome.*` directly.
 - To auto-close more URLs during a merge, add a string or RegExp to `closePatterns` at the top of `background.js`.
 - If a new feature needs extra Chrome APIs, add them to `permissions` in `manifest.json` (`tabs`, `scripting`, `tabGroups`, `storage` and `contextMenus` are used today). Update `PRIVACY.md` if the feature changes how data is handled.
+- Every option of the toolbar popup menu must also be in the toolbar button's right-click menu, in the same order. When adding, removing or renaming a popup option, update `actionMenuItems` in `background.js` to match and route it through `runAction` so both menus behave the same. Options that need the popup's UI, like "Close tabs by domain…" and the "Keep only active tab" confirmation, are listed in `popupViewActionIds`: the right-click menu opens the popup on their view with `openPopupOn` (the popup reads the action from `location.hash`).
 - Bump `version` in `manifest.json` for each release.
 - Commit messages use Conventional Commits style (`feat: ...`).

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Super Merge Windows</title>
+    <link rel="stylesheet" href="popup.css" />
+    <script type="module" src="popup.js"></script>
+  </head>
+  <body>
+    <section id="menu-view">
+      <ul class="list" role="menu" aria-label="Actions">
+        <li>
+          <button role="menuitem" data-action="merge-windows">
+            <kbd>1</kbd>Merge windows
+          </button>
+        </li>
+        <li>
+          <button role="menuitem" data-action="close-tabs-by-domain">
+            <kbd>2</kbd>Close tabs by domain…
+          </button>
+        </li>
+        <li>
+          <button role="menuitem" data-action="keep-only-active-tab">
+            <kbd>3</kbd>Keep only active tab
+          </button>
+        </li>
+        <li>
+          <button role="menuitem" data-action="move-tab-to-locked-window">
+            <kbd>4</kbd>Move tab to a new locked window
+          </button>
+        </li>
+        <li>
+          <button role="menuitem" data-action="toggle-window-lock">
+            <kbd>5</kbd><span id="lock-label">Lock this window</span>
+          </button>
+        </li>
+      </ul>
+    </section>
+    <section id="confirm-view" hidden>
+      <p id="confirm-message"></p>
+      <footer>
+        <button id="confirm" class="primary">Close them</button>
+        <button id="cancel" class="secondary">Cancel</button>
+        <p class="hint">
+          <kbd>Enter</kbd> or <kbd>y</kbd> confirm · <kbd>Esc</kbd> or
+          <kbd>n</kbd> cancel
+        </p>
+      </footer>
+    </section>
+    <section id="domain-view" hidden>
+      <ul id="domain-list" class="list" aria-label="Domains"></ul>
+      <p id="domain-empty" class="hint" hidden>No tabs to close</p>
+      <footer>
+        <button id="close-selected" class="primary" disabled>Close tabs</button>
+        <p class="hint">
+          <kbd>Space</kbd> select · <kbd>Enter</kbd> close · <kbd>Esc</kbd> back
+        </p>
+      </footer>
+    </section>
+  </body>
+</html>

@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Super Merge Windows",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Remove duplicates, sort and merge all tabs into the active window",
   "homepage_url": "https://github.com/j-martin/merge-windows",
-  "minimum_chrome_version": "125",
+  "minimum_chrome_version": "127",
   "icons": {
     "128": "icon.png"
   },
@@ -14,7 +14,8 @@
   },
   "action": {
     "default_title": "Merge windows",
-    "default_icon": "icon.png"
+    "default_icon": "icon.png",
+    "default_popup": "popup.html"
   },
   "permissions": [
     "tabs",
@@ -41,10 +42,6 @@
   ],
   "commands": {
     "keep-only-active-tab": {
-      "suggested_key": {
-        "default": "Ctrl+Shift+X",
-        "mac": "Command+MacCtrl+L"
-      },
       "description": "Close all other windows and tabs, keeping only the active tab"
     },
     "merge-windows": {
