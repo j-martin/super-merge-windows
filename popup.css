@@ -37,7 +37,12 @@ body {
   box-sizing: border-box;
 }
 
-.list button:hover,
+.list button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.list button:hover:not(:disabled),
 .list button:focus,
 .list label:hover,
 .list label:focus-within {
@@ -50,14 +55,14 @@ body {
   accent-color: var(--accent);
 }
 
-.domain {
+.label {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.count {
+.detail {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -119,8 +124,34 @@ footer {
   outline-offset: 2px;
 }
 
-#confirm-message {
+.message {
   margin: 0;
   padding: 12px 12px 4px;
   font-size: 14px;
+}
+
+#history-search {
+  display: block;
+  width: calc(100% - 16px);
+  margin: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  box-sizing: border-box;
+}
+
+#history-search:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+#history-view .list {
+  width: 380px;
+}
+
+#history-empty {
+  padding: 12px;
 }

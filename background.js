@@ -1,3 +1,5 @@
+import {distractingSites, menuItems, unusedDurations} from "./actions.js";
+import {forgetClosedTabs, getClosedTabs, recordClosedTabs} from "./closed-tabs.js";
 import {getLockedWindowIds, saveLockedWindowIds} from "./window-locks.js";
 
 const browser = globalThis.browser ?? globalThis.chrome;
@@ -16,21 +18,13 @@ const unsavedGroup = {title: "Unsaved", color: "red"};
 
 const mergeWindowsId = "merge-windows";
 const closeTabsByDomainId = "close-tabs-by-domain";
+const closeDistractingTabsId = "close-distracting-tabs";
+const closeUnusedTabsId = "close-unused-tabs";
 const keepOnlyActiveTabId = "keep-only-active-tab";
 const moveTabToLockedWindowId = "move-tab-to-locked-window";
 const toggleWindowLockId = "toggle-window-lock";
+const restoreClosedTabsId = "restore-closed-tabs";
 const popupPath = "popup.html";
-
-// Actions that need the popup's UI. From the context menu or a command, the popup is opened on their view.
-const popupViewActionIds = new Set([closeTabsByDomainId, keepOnlyActiveTabId]);
-
-const actionMenuItems = [
-  {id: mergeWindowsId, title: "Merge windows"},
-  {id: closeTabsByDomainId, title: "Close tabs by domain…"},
-  {id: keepOnlyActiveTabId, title: "Keep only active tab"},
-  {id: moveTabToLockedWindowId, title: "Move tab to a new locked window"},
-  {id: toggleWindowLockId, title: "Lock this window", type: "checkbox"}
-];
 const unlockedTitle = "Merge windows";
 const lockedTitle = "Merge windows (this window is locked)";
 
@@ -142,13 +136,37 @@ const hasUserText = async (tabId) => {
 };
 
 /**
+ * Closes the given tabs and remembers them so they can be restored from the popup.
+ */
+const removeTabs = async (tabs) => {
+  if (tabs.length === 0) {
+    return;
+  }
+  await browser.tabs.remove(tabs.map((tab) => tab.id));
+  await recordClosedTabs(tabs);
+};
+
+/**
+ * Closes the given windows and remembers their tabs so they can be restored from the popup.
+ */
+const removeWindows = async (windowIds) => {
+  await Promise.all(
+    windowIds.map(async (windowId) => {
+      const tabs = await browser.tabs.query({windowId});
+      await browser.windows.remove(windowId);
+      await recordClosedTabs(tabs);
+    })
+  );
+};
+
+/**
  * Closes a tab unless it has user-typed text, in which case the tab is kept and returned.
  */
 const closeUnlessUnsaved = async (tab) => {
   if (await hasUserText(tab.id)) {
     return tab;
   }
-  await browser.tabs.remove(tab.id);
+  await removeTabs([tab]);
   return null;
 };
 
@@ -320,13 +338,12 @@ const listDomains = async (windowId) => {
 };
 
 /**
- * Closes the tabs of the given domains in the given window and every unlocked window. Tabs with user-typed
- * text are kept and grouped in an "Unsaved" tab group in their own window.
+ * Closes the tabs of the given window and every unlocked window that match the predicate, then shows how many
+ * were closed. Tabs with user-typed text are kept and grouped in an "Unsaved" tab group in their own window.
  */
-const closeTabsByDomain = async (windowId, domains) => {
-  const selectedDomains = new Set(domains);
+const closeMatchingTabs = async (windowId, predicate) => {
   const {tabs} = await queryMergeableTabs(windowId);
-  const matchingTabs = tabs.filter((tab) => selectedDomains.has(domainOf(tab.url)));
+  const matchingTabs = tabs.filter(predicate);
   const unsavedTabs = (await Promise.all(matchingTabs.map(closeUnlessUnsaved))).filter(Boolean);
 
   const unsavedTabsByWindow = Map.groupBy(unsavedTabs, (tab) => tab.windowId);
@@ -338,6 +355,68 @@ const closeTabsByDomain = async (windowId, domains) => {
   const closedMessage = closedCount === 1 ? "Closed 1 tab" : `Closed ${closedCount} tabs`;
   const keptMessage = unsavedTabs.length > 0 ? `, kept ${unsavedTabs.length} with unsaved text` : "";
   await showWindowToast(windowId, closedMessage + keptMessage);
+};
+
+/**
+ * Closes the tabs of the given domains in the given window and every unlocked window.
+ */
+const closeTabsByDomain = async (windowId, domains) => {
+  const selectedDomains = new Set(domains);
+  await closeMatchingTabs(windowId, (tab) => selectedDomains.has(domainOf(tab.url)));
+};
+
+/**
+ * Closes the tabs of the distracting sites in the given window and every unlocked window.
+ */
+const closeDistractingTabs = async (windowId) => {
+  await closeMatchingTabs(windowId, (tab) => distractingSites.some((site) => site.pattern.test(tab.url)));
+};
+
+/**
+ * Returns a predicate matching tabs not used for the given duration. Active and pinned tabs are never matched,
+ * nor are tabs Chrome has no access time for.
+ */
+const isUnusedFor = (durationMs, now = Date.now()) => (tab) =>
+  !tab.active && !tab.pinned && tab.lastAccessed !== undefined && now - tab.lastAccessed >= durationMs;
+
+/**
+ * Returns the duration with the given key, failing on unknown keys.
+ */
+const unusedDuration = (key) => {
+  const duration = unusedDurations.find((candidate) => candidate.key === key);
+  if (!duration) {
+    throw new Error(`Unknown unused duration: ${key}`);
+  }
+  return duration;
+};
+
+/**
+ * Counts, for each duration, the tabs of the given window and every unlocked window not used for that long.
+ */
+const countUnusedTabs = async (windowId) => {
+  const {tabs} = await queryMergeableTabs(windowId);
+  const now = Date.now();
+  return unusedDurations.map(({key, label, ms}) => ({key, label, count: tabs.filter(isUnusedFor(ms, now)).length}));
+};
+
+/**
+ * Closes the tabs of the given window and every unlocked window not used for the duration with the given key.
+ */
+const closeUnusedTabs = async (windowId, durationKey) => {
+  await closeMatchingTabs(windowId, isUnusedFor(unusedDuration(durationKey).ms));
+};
+
+/**
+ * Reopens the closed tabs with the given IDs in the given window, in the background, and forgets them.
+ */
+const restoreClosedTabs = async (windowId, ids) => {
+  const selectedIds = new Set(ids);
+  const closedTabs = (await getClosedTabs()).filter((closedTab) => selectedIds.has(closedTab.id));
+  for (const {url} of closedTabs.reverse()) {
+    await browser.tabs.create({url, windowId, active: false});
+  }
+  await forgetClosedTabs(closedTabs.map((closedTab) => closedTab.id));
+  await showWindowToast(windowId, closedTabs.length === 1 ? "Restored 1 tab" : `Restored ${closedTabs.length} tabs`);
 };
 
 /**
@@ -354,7 +433,7 @@ const keepOnlyActiveTabTargets = async (windowId) => {
     windowIds: allWindows
       .filter((window) => window.id !== windowId && !lockedWindowIds.has(window.id))
       .map((window) => window.id),
-    tabIds: windowTabs.filter((tab) => !tab.active).map((tab) => tab.id),
+    tabs: windowTabs.filter((tab) => !tab.active),
     lockedWindowIds
   };
 };
@@ -363,19 +442,17 @@ const keepOnlyActiveTabTargets = async (windowId) => {
  * Counts the windows and tabs keepOnlyActiveTab would close, for the popup's confirmation.
  */
 const previewKeepOnlyActiveTab = async (windowId) => {
-  const {windowIds, tabIds} = await keepOnlyActiveTabTargets(windowId);
-  return {windowCount: windowIds.length, tabCount: tabIds.length};
+  const {windowIds, tabs} = await keepOnlyActiveTabTargets(windowId);
+  return {windowCount: windowIds.length, tabCount: tabs.length};
 };
 
 /**
  * Closes every other window (except locked ones) and every other tab in the given window.
  */
 const keepOnlyActiveTab = async (windowId) => {
-  const {windowIds, tabIds, lockedWindowIds} = await keepOnlyActiveTabTargets(windowId);
-  await Promise.all(windowIds.map((id) => browser.windows.remove(id)));
-  if (tabIds.length > 0) {
-    await browser.tabs.remove(tabIds);
-  }
+  const {windowIds, tabs, lockedWindowIds} = await keepOnlyActiveTabTargets(windowId);
+  await removeWindows(windowIds);
+  await removeTabs(tabs);
   await showLockedWindowsToast(windowId, lockedWindowIds);
 };
 
@@ -404,11 +481,20 @@ const openPopupOn = async (windowId, actionId) => {
 };
 
 /**
- * Runs an action of the toolbar popup or of the toolbar button's context menu on the given window.
+ * Runs an action of the toolbar popup or of the toolbar button's context menu on the given window. Actions
+ * that need the popup's UI receive the user's choice through the options.
  */
-const runAction = async (type, windowId) => {
+const runAction = async (type, windowId, {domains, duration, ids} = {}) => {
   if (type === mergeWindowsId) {
     await mergeWindows(windowId);
+  } else if (type === closeTabsByDomainId) {
+    await closeTabsByDomain(windowId, domains);
+  } else if (type === closeDistractingTabsId) {
+    await closeDistractingTabs(windowId);
+  } else if (type === closeUnusedTabsId) {
+    await closeUnusedTabs(windowId, duration);
+  } else if (type === restoreClosedTabsId) {
+    await restoreClosedTabs(windowId, ids);
   } else if (type === keepOnlyActiveTabId) {
     await keepOnlyActiveTab(windowId);
   } else if (type === moveTabToLockedWindowId) {
@@ -425,20 +511,34 @@ const runAction = async (type, windowId) => {
  * Handles the requests of the toolbar popup. Queries are answered with their result. Actions are acknowledged
  * before they run so the popup can close right away without interrupting them.
  */
-const handlePopupMessage = async ({type, windowId, domains}, sendResponse) => {
+const handlePopupMessage = async ({type, windowId, ...options}, sendResponse) => {
   if (type === "list-domains") {
     sendResponse(await listDomains(windowId));
-    return;
-  }
-  if (type === "preview-keep-only-active-tab") {
+  } else if (type === "preview-keep-only-active-tab") {
     sendResponse(await previewKeepOnlyActiveTab(windowId));
-    return;
-  }
-  sendResponse();
-  if (type === closeTabsByDomainId) {
-    await closeTabsByDomain(windowId, domains);
+  } else if (type === "count-unused-tabs") {
+    sendResponse(await countUnusedTabs(windowId));
   } else {
-    await runAction(type, windowId);
+    sendResponse();
+    await runAction(type, windowId, options);
+  }
+};
+
+/**
+ * Builds the toolbar button's context menu from the popup's menu items. Grouped items are nested under their
+ * parent, and the unused tabs item lists its durations directly instead of opening the popup.
+ */
+const createContextMenu = () => {
+  const createdGroups = new Set();
+  for (const {id, title, type, group} of menuItems) {
+    if (group && !createdGroups.has(group.id)) {
+      browser.contextMenus.create({id: group.id, title: group.title, contexts: ["action"]});
+      createdGroups.add(group.id);
+    }
+    browser.contextMenus.create({id, title, type, parentId: group?.id, contexts: ["action"]});
+  }
+  for (const {key, label} of unusedDurations) {
+    browser.contextMenus.create({id: `${closeUnusedTabsId}:${key}`, title: label, parentId: closeUnusedTabsId, contexts: ["action"]});
   }
 };
 
@@ -450,19 +550,20 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
 browser.runtime.onInstalled.addListener(async () => {
   // Menus survive extension updates, so remove the items of the previous version before creating them again.
   await browser.contextMenus.removeAll();
-  for (const item of actionMenuItems) {
-    browser.contextMenus.create({...item, contexts: ["action"]});
-  }
+  createContextMenu();
   const currentWindow = await browser.windows.getCurrent();
   await updateBadge(currentWindow.id);
 });
 
 browser.contextMenus.onClicked.addListener(async ({menuItemId}, tab) => {
   const windowId = tab?.windowId ?? (await browser.windows.getCurrent()).id;
-  if (popupViewActionIds.has(menuItemId)) {
-    await openPopupOn(windowId, menuItemId);
+  const [actionId, duration] = String(menuItemId).split(":");
+  if (actionId === closeUnusedTabsId) {
+    await runAction(actionId, windowId, {duration});
+  } else if (menuItems.find((item) => item.id === actionId)?.view) {
+    await openPopupOn(windowId, actionId);
   } else {
-    await runAction(menuItemId, windowId);
+    await runAction(actionId, windowId);
   }
 });
 

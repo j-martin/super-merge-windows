@@ -13,3 +13,8 @@ with any third-party or even saved somewhere externally.
 
 The IDs of windows you lock are kept in the browser's local session storage
 only, and are cleared when the browser restarts.
+
+The URL and title of tabs closed by the extension are kept in the browser's
+local extension storage so they can be restored from the "Recently closed tabs"
+menu. Only the newest 500 are kept, they are not synced, and they are deleted
+when the extension is removed.

@@ -8,36 +8,10 @@
   </head>
   <body>
     <section id="menu-view">
-      <ul class="list" role="menu" aria-label="Actions">
-        <li>
-          <button role="menuitem" data-action="merge-windows">
-            <kbd>1</kbd>Merge windows
-          </button>
-        </li>
-        <li>
-          <button role="menuitem" data-action="close-tabs-by-domain">
-            <kbd>2</kbd>Close tabs by domain…
-          </button>
-        </li>
-        <li>
-          <button role="menuitem" data-action="keep-only-active-tab">
-            <kbd>3</kbd>Keep only active tab
-          </button>
-        </li>
-        <li>
-          <button role="menuitem" data-action="move-tab-to-locked-window">
-            <kbd>4</kbd>Move tab to a new locked window
-          </button>
-        </li>
-        <li>
-          <button role="menuitem" data-action="toggle-window-lock">
-            <kbd>5</kbd><span id="lock-label">Lock this window</span>
-          </button>
-        </li>
-      </ul>
+      <ul id="menu-list" class="list" role="menu" aria-label="Actions"></ul>
     </section>
     <section id="confirm-view" hidden>
-      <p id="confirm-message"></p>
+      <p id="confirm-message" class="message"></p>
       <footer>
         <button id="confirm" class="primary">Close them</button>
         <button id="cancel" class="secondary">Cancel</button>
@@ -54,6 +28,36 @@
         <button id="close-selected" class="primary" disabled>Close tabs</button>
         <p class="hint">
           <kbd>Space</kbd> select · <kbd>Enter</kbd> close · <kbd>Esc</kbd> back
+        </p>
+      </footer>
+    </section>
+    <section id="unused-view" hidden>
+      <p class="message">Close tabs not used for</p>
+      <ul
+        id="unused-list"
+        class="list"
+        role="menu"
+        aria-label="Close tabs not used for"
+      ></ul>
+      <footer>
+        <p class="hint"><kbd>Enter</kbd> close · <kbd>Esc</kbd> back</p>
+      </footer>
+    </section>
+    <section id="history-view" hidden>
+      <input
+        id="history-search"
+        type="search"
+        placeholder="Search closed tabs"
+        aria-label="Search closed tabs"
+        autocomplete="off"
+      />
+      <ul id="history-list" class="list" aria-label="Closed tabs"></ul>
+      <p id="history-empty" class="hint" hidden>No closed tabs</p>
+      <footer>
+        <button id="restore-selected" class="primary" disabled>Restore</button>
+        <p class="hint">
+          <kbd>Space</kbd> select · <kbd>Enter</kbd> restore · <kbd>Esc</kbd>
+          back
         </p>
       </footer>
     </section>

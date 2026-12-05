@@ -1,22 +1,37 @@
+import { menuItems } from "./actions.js";
+import { getClosedTabs } from "./closed-tabs.js";
 import { getLockedWindowIds } from "./window-locks.js";
 
 const browser = globalThis.browser ?? globalThis.chrome;
 
+const backKeys = ["Escape", "Backspace", "ArrowLeft"];
+
 const menuView = document.querySelector("#menu-view");
-const domainView = document.querySelector("#domain-view");
-const domainList = document.querySelector("#domain-list");
-const domainEmpty = document.querySelector("#domain-empty");
-const closeSelectedButton = document.querySelector("#close-selected");
+const menuList = document.querySelector("#menu-list");
 const confirmView = document.querySelector("#confirm-view");
 const confirmMessage = document.querySelector("#confirm-message");
 const confirmButton = document.querySelector("#confirm");
 const cancelButton = document.querySelector("#cancel");
-const lockLabel = document.querySelector("#lock-label");
-const menuButtons = [...menuView.querySelectorAll("button[data-action]")];
+const domainView = document.querySelector("#domain-view");
+const domainList = document.querySelector("#domain-list");
+const domainEmpty = document.querySelector("#domain-empty");
+const closeSelectedButton = document.querySelector("#close-selected");
+const unusedView = document.querySelector("#unused-view");
+const unusedList = document.querySelector("#unused-list");
+const historyView = document.querySelector("#history-view");
+const historySearch = document.querySelector("#history-search");
+const historyList = document.querySelector("#history-list");
+const historyEmpty = document.querySelector("#history-empty");
+const restoreSelectedButton = document.querySelector("#restore-selected");
+const views = [menuView, confirmView, domainView, unusedView, historyView];
 
 const windowIdPromise = browser.windows
   .getCurrent()
   .then((currentWindow) => currentWindow.id);
+
+let closedTabs = [];
+// Kept apart from the checkboxes so selections survive rows hidden by the search.
+const selectedClosedTabIds = new Set();
 
 /**
  * Sends a request for the popup's window to the background service worker and returns its response.
@@ -50,56 +65,29 @@ const moveFocus = (elements, step) => {
 };
 
 /**
- * Returns the focus step for navigation keys, or 0 for any other key.
+ * Returns the focus step for navigation keys, or 0 for any other key. `j` and `k` are left out where they
+ * can be typed.
  */
-const focusStep = (key) => {
-  if (key === "ArrowDown" || key === "j") {
+const focusStep = (key, { vimKeys = true } = {}) => {
+  if (key === "ArrowDown" || (vimKeys && key === "j")) {
     return 1;
   }
-  if (key === "ArrowUp" || key === "k") {
+  if (key === "ArrowUp" || (vimKeys && key === "k")) {
     return -1;
   }
   return 0;
-};
-
-const domainCheckboxes = () => [
-  ...domainList.querySelectorAll("input[type=checkbox]"),
-];
-
-const selectedDomains = () =>
-  domainCheckboxes()
-    .filter((checkbox) => checkbox.checked)
-    .map((checkbox) => checkbox.value);
-
-/**
- * Builds a checkbox row showing a domain and its tab count.
- */
-const renderDomain = ({ domain, count }) => {
-  const item = document.createElement("li");
-  const label = document.createElement("label");
-  const checkbox = document.createElement("input");
-  checkbox.type = "checkbox";
-  checkbox.value = domain;
-  const name = document.createElement("span");
-  name.className = "domain";
-  name.textContent = domain;
-  name.title = domain;
-  const tabCount = document.createElement("span");
-  tabCount.className = "count";
-  tabCount.textContent = String(count);
-  label.append(checkbox, name, tabCount);
-  item.append(label);
-  return item;
 };
 
 /**
  * Shows the given view and hides the others.
  */
 const showView = (view) => {
-  for (const otherView of [menuView, domainView, confirmView]) {
+  for (const otherView of views) {
     otherView.hidden = otherView !== view;
   }
 };
+
+const menuButtons = () => [...menuList.querySelectorAll("button")];
 
 /**
  * Goes back to the menu, focusing the option the user came from.
@@ -107,18 +95,77 @@ const showView = (view) => {
 const showMenu = (action) => {
   showView(menuView);
   (
-    menuButtons.find((button) => button.dataset.action === action) ??
-    menuButtons[0]
+    menuButtons().find((button) => button.dataset.action === action) ??
+    menuButtons()[0]
   ).focus();
 };
 
+/**
+ * Builds a menu button with its number shortcut.
+ */
+const renderMenuButton = (value, text, index) => {
+  const item = document.createElement("li");
+  const button = document.createElement("button");
+  button.setAttribute("role", "menuitem");
+  button.dataset.action = value;
+  const shortcut = document.createElement("kbd");
+  shortcut.textContent = String(index + 1);
+  const label = document.createElement("span");
+  label.className = "label";
+  label.textContent = text;
+  button.append(shortcut, label);
+  item.append(button);
+  return item;
+};
+
+/**
+ * Builds a checkbox row with a label and a detail shown on the right.
+ */
+const renderCheckboxRow = ({ value, text, detail, tooltip = text }) => {
+  const item = document.createElement("li");
+  const label = document.createElement("label");
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.value = value;
+  const name = document.createElement("span");
+  name.className = "label";
+  name.textContent = text;
+  name.title = tooltip;
+  const detailText = document.createElement("span");
+  detailText.className = "detail";
+  detailText.textContent = detail;
+  label.append(checkbox, name, detailText);
+  item.append(label);
+  return item;
+};
+
+const checkboxesOf = (list) => [
+  ...list.querySelectorAll("input[type=checkbox]"),
+];
+
+const checkedValuesOf = (list) =>
+  checkboxesOf(list)
+    .filter((checkbox) => checkbox.checked)
+    .map((checkbox) => checkbox.value);
+
 const showDomainPicker = async () => {
   const domains = await send("list-domains");
-  domainList.replaceChildren(...domains.map(renderDomain));
+  domainList.replaceChildren(
+    ...domains.map(({ domain, count }) =>
+      renderCheckboxRow({ value: domain, text: domain, detail: String(count) }),
+    ),
+  );
   domainEmpty.hidden = domains.length > 0;
   closeSelectedButton.disabled = true;
   showView(domainView);
-  domainCheckboxes()[0]?.focus();
+  checkboxesOf(domainList)[0]?.focus();
+};
+
+const closeSelectedDomains = async () => {
+  const domains = checkedValuesOf(domainList);
+  if (domains.length > 0) {
+    await runAndClose("close-tabs-by-domain", { domains });
+  }
 };
 
 /**
@@ -152,93 +199,280 @@ const confirmKeepOnlyActiveTab = async () => {
   }
 };
 
-const closeSelectedDomains = async () => {
-  const domains = selectedDomains();
-  if (domains.length === 0) {
-    return;
+const unusedButtons = () => [
+  ...unusedList.querySelectorAll("button:not(:disabled)"),
+];
+
+/**
+ * Lists the durations with the number of tabs not used for that long. Durations without tabs are disabled.
+ */
+const showUnusedTabsPicker = async () => {
+  const durations = await send("count-unused-tabs");
+  unusedList.replaceChildren(
+    ...durations.map(({ key, label, count }, index) => {
+      const item = renderMenuButton(key, label, index);
+      const button = item.querySelector("button");
+      const detail = document.createElement("span");
+      detail.className = "detail";
+      detail.textContent = count === 1 ? "1 tab" : `${count} tabs`;
+      button.append(detail);
+      button.disabled = count === 0;
+      return item;
+    }),
+  );
+  showView(unusedView);
+  unusedButtons()[0]?.focus();
+};
+
+/**
+ * Formats how long ago a timestamp was, e.g. "now", "5m", "3h" or "2d".
+ */
+const formatAge = (timestamp) => {
+  const minutes = Math.floor((Date.now() - timestamp) / 60_000);
+  if (minutes < 1) {
+    return "now";
   }
-  await runAndClose("close-tabs-by-domain", { domains });
+  if (minutes < 60) {
+    return `${minutes}m`;
+  }
+  if (minutes < 24 * 60) {
+    return `${Math.floor(minutes / 60)}h`;
+  }
+  return `${Math.floor(minutes / (24 * 60))}d`;
+};
+
+/**
+ * Lists the closed tabs whose title or URL contains every word of the search, keeping the selection.
+ */
+const renderClosedTabs = () => {
+  const words = historySearch.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const matchingTabs = closedTabs.filter((closedTab) => {
+    const haystack = `${closedTab.title} ${closedTab.url}`.toLowerCase();
+    return words.every((word) => haystack.includes(word));
+  });
+  historyList.replaceChildren(
+    ...matchingTabs.map((closedTab) => {
+      const row = renderCheckboxRow({
+        value: closedTab.id,
+        text: closedTab.title,
+        detail: formatAge(closedTab.closedAt),
+        tooltip: closedTab.url,
+      });
+      row.querySelector("input").checked = selectedClosedTabIds.has(
+        closedTab.id,
+      );
+      return row;
+    }),
+  );
+  historyEmpty.hidden = matchingTabs.length > 0;
+  historyEmpty.textContent =
+    closedTabs.length === 0 ? "No closed tabs" : "No matching tabs";
+  updateRestoreButton();
+};
+
+const updateRestoreButton = () => {
+  const count = selectedClosedTabIds.size;
+  restoreSelectedButton.disabled = count === 0;
+  restoreSelectedButton.textContent =
+    count <= 1 ? "Restore" : `Restore ${count} tabs`;
+};
+
+const showClosedTabs = async () => {
+  closedTabs = await getClosedTabs();
+  selectedClosedTabIds.clear();
+  historySearch.value = "";
+  renderClosedTabs();
+  showView(historyView);
+  historySearch.focus();
+};
+
+/**
+ * Restores the selected closed tabs, or the focused one when none is selected.
+ */
+const restoreClosedTabs = async () => {
+  const focusedId =
+    document.activeElement?.closest("#history-list") &&
+    document.activeElement.value;
+  const ids =
+    selectedClosedTabIds.size > 0
+      ? [...selectedClosedTabIds]
+      : [focusedId].filter(Boolean);
+  if (ids.length > 0) {
+    await runAndClose("restore-closed-tabs", { ids });
+  }
+};
+
+const closeUnusedTabs = async (key) => {
+  await runAndClose("close-unused-tabs", { duration: key });
 };
 
 const runMenuAction = async (action) => {
   if (action === "close-tabs-by-domain") {
     await showDomainPicker();
+  } else if (action === "close-unused-tabs") {
+    await showUnusedTabsPicker();
   } else if (action === "keep-only-active-tab") {
     await showKeepOnlyActiveTabConfirmation();
+  } else if (action === "restore-closed-tabs") {
+    await showClosedTabs();
   } else {
     await runAndClose(action);
   }
 };
 
-menuView.addEventListener("click", async (event) => {
+menuList.replaceChildren(
+  ...menuItems.map(({ id, title }, index) =>
+    renderMenuButton(id, title, index),
+  ),
+);
+
+menuList.addEventListener("click", async (event) => {
   const button = event.target.closest("button[data-action]");
   if (button) {
     await runMenuAction(button.dataset.action);
   }
 });
 
-menuView.addEventListener("keydown", async (event) => {
+const onMenuKeydown = async (event) => {
   const step = focusStep(event.key);
   if (step !== 0) {
     event.preventDefault();
-    moveFocus(menuButtons, step);
+    moveFocus(menuButtons(), step);
     return;
   }
-  const shortcutButton = menuButtons[Number(event.key) - 1];
+  const shortcutButton = menuButtons()[Number(event.key) - 1];
   if (shortcutButton) {
     event.preventDefault();
     await runMenuAction(shortcutButton.dataset.action);
   }
-});
+};
 
 domainList.addEventListener("change", () => {
-  closeSelectedButton.disabled = selectedDomains().length === 0;
+  closeSelectedButton.disabled = checkedValuesOf(domainList).length === 0;
 });
 
 closeSelectedButton.addEventListener("click", closeSelectedDomains);
 
-domainView.addEventListener("keydown", async (event) => {
+const onDomainKeydown = async (event) => {
   const step = focusStep(event.key);
   if (step !== 0) {
     event.preventDefault();
-    moveFocus(domainCheckboxes(), step);
+    moveFocus(checkboxesOf(domainList), step);
   } else if (event.key === "Enter") {
     event.preventDefault();
     await closeSelectedDomains();
-  } else if (
-    event.key === "Escape" ||
-    event.key === "Backspace" ||
-    event.key === "ArrowLeft"
-  ) {
+  } else if (backKeys.includes(event.key)) {
     event.preventDefault();
     showMenu("close-tabs-by-domain");
   }
-});
+};
 
 confirmButton.addEventListener("click", confirmKeepOnlyActiveTab);
 cancelButton.addEventListener("click", () => showMenu("keep-only-active-tab"));
 
-confirmView.addEventListener("keydown", async (event) => {
+const onConfirmKeydown = async (event) => {
   if (event.key === "y") {
     event.preventDefault();
     await confirmKeepOnlyActiveTab();
-  } else if (["Escape", "Backspace", "ArrowLeft", "n"].includes(event.key)) {
+  } else if ([...backKeys, "n"].includes(event.key)) {
     event.preventDefault();
     showMenu("keep-only-active-tab");
   } else if (focusStep(event.key) !== 0) {
     event.preventDefault();
     moveFocus([confirmButton, cancelButton], focusStep(event.key));
   }
+};
+
+unusedList.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-action]");
+  if (button) {
+    await closeUnusedTabs(button.dataset.action);
+  }
+});
+
+const onUnusedKeydown = async (event) => {
+  const step = focusStep(event.key);
+  const shortcutButton = [...unusedList.querySelectorAll("button")][
+    Number(event.key) - 1
+  ];
+  if (step !== 0) {
+    event.preventDefault();
+    moveFocus(unusedButtons(), step);
+  } else if (shortcutButton && !shortcutButton.disabled) {
+    event.preventDefault();
+    await closeUnusedTabs(shortcutButton.dataset.action);
+  } else if (backKeys.includes(event.key)) {
+    event.preventDefault();
+    showMenu("close-unused-tabs");
+  }
+};
+
+historySearch.addEventListener("input", renderClosedTabs);
+historyList.addEventListener("change", ({ target }) => {
+  if (target.checked) {
+    selectedClosedTabIds.add(target.value);
+  } else {
+    selectedClosedTabIds.delete(target.value);
+  }
+  updateRestoreButton();
+});
+restoreSelectedButton.addEventListener("click", restoreClosedTabs);
+
+const onHistoryKeydown = async (event) => {
+  const inSearch = event.target === historySearch;
+  const checkboxes = checkboxesOf(historyList);
+  const step = focusStep(event.key, { vimKeys: false });
+  if (event.key === "Escape") {
+    event.preventDefault();
+    showMenu("restore-closed-tabs");
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    await restoreClosedTabs();
+  } else if (inSearch) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      checkboxes[0]?.focus();
+    }
+  } else if (step === -1 && document.activeElement === checkboxes[0]) {
+    event.preventDefault();
+    historySearch.focus();
+  } else if (step !== 0) {
+    event.preventDefault();
+    moveFocus(checkboxes, step);
+  } else if (event.key === "ArrowLeft") {
+    event.preventDefault();
+    showMenu("restore-closed-tabs");
+  } else if (
+    event.key === "Backspace" ||
+    (event.key.length === 1 && event.key !== " ")
+  ) {
+    // Typing from the list goes to the search box, which receives the key once it has the focus.
+    historySearch.focus();
+  }
+};
+
+const keydownHandlers = new Map([
+  [menuView, onMenuKeydown],
+  [domainView, onDomainKeydown],
+  [confirmView, onConfirmKeydown],
+  [unusedView, onUnusedKeydown],
+  [historyView, onHistoryKeydown],
+]);
+
+// Keys are handled at the document level so they still work when nothing in the visible view has the focus.
+document.addEventListener("keydown", async (event) => {
+  const visibleView = views.find((view) => !view.hidden);
+  await keydownHandlers.get(visibleView)?.(event);
 });
 
 const initialAction = location.hash.slice(1);
-if (initialAction) {
+if (menuItems.some((item) => item.id === initialAction && item.view)) {
   menuView.hidden = true;
   runMenuAction(initialAction).catch((error) =>
     console.error(`Could not open ${initialAction}`, error),
   );
 } else {
-  menuButtons[0].focus();
+  menuButtons()[0].focus();
 }
 
 /**
@@ -250,7 +484,10 @@ const updateLockLabel = async () => {
     windowIdPromise,
     getLockedWindowIds(),
   ]);
-  lockLabel.textContent = lockedWindowIds.has(windowId)
+  const lockButton = menuButtons().find(
+    (button) => button.dataset.action === "toggle-window-lock",
+  );
+  lockButton.querySelector(".label").textContent = lockedWindowIds.has(windowId)
     ? "Unlock this window"
     : "Lock this window";
 };
