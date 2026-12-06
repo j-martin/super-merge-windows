@@ -459,6 +459,13 @@ const keydownHandlers = new Map([
   [historyView, onHistoryKeydown],
 ]);
 
+// Sent by the background service worker when the menu's shortcut is pressed while the menu is open.
+browser.runtime.onMessage.addListener(({ type }) => {
+  if (type === "close-popup") {
+    window.close();
+  }
+});
+
 // Keys are handled at the document level so they still work when nothing in the visible view has the focus.
 document.addEventListener("keydown", async (event) => {
   const visibleView = views.find((view) => !view.hidden);

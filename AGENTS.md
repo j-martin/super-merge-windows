@@ -24,7 +24,7 @@ All tab logic is in `background.js`, which runs as a module service worker (decl
 
 Tabs closed by 4, 6 and 7 (and duplicates closed by a merge) go through `closeMatchingTabs`/`closeUnlessUnsaved`: tabs with unsaved text are kept and grouped. Every closure must go through `removeTabs` or `removeWindows` so the closed tabs are recorded in the history (`browser.storage.local`, newest 500 kept).
 
-Keyboard shortcuts are defined in `manifest.json` under `commands`, and command names must match the strings checked in `background.js`.
+Keyboard shortcuts are defined in `manifest.json` under `commands`, and command names must match the strings checked in `background.js`. The `open-menu` command opens the popup, or, when `runtime.getContexts` finds it already open (filtering by window misses it), merges and sends `close-popup` to it. Chrome closes the popup itself on `_execute_action`, so that shortcut cannot be used to merge.
 
 ## Conventions
 

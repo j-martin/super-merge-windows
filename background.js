@@ -24,6 +24,8 @@ const keepOnlyActiveTabId = "keep-only-active-tab";
 const moveTabToLockedWindowId = "move-tab-to-locked-window";
 const toggleWindowLockId = "toggle-window-lock";
 const restoreClosedTabsId = "restore-closed-tabs";
+const openMenuId = "open-menu";
+const closePopupId = "close-popup";
 const popupPath = "popup.html";
 const unlockedTitle = "Merge windows";
 const lockedTitle = "Merge windows (this window is locked)";
@@ -456,8 +458,24 @@ const keepOnlyActiveTab = async (windowId) => {
   await showLockedWindowsToast(windowId, lockedWindowIds);
 };
 
+/**
+ * Opens the toolbar menu of the given window. When the menu is already open, merges the windows and closes
+ * the menu instead, so pressing the menu's shortcut twice merges.
+ */
+const openMenuOrMerge = async (windowId) => {
+  const popups = await browser.runtime.getContexts({contextTypes: ["POPUP"]});
+  if (popups.length === 0) {
+    await browser.action.openPopup({windowId});
+    return;
+  }
+  await mergeWindows(windowId);
+  await browser.runtime.sendMessage({type: closePopupId});
+};
+
 browser.commands.onCommand.addListener(async (command, tab) => {
-  if (command === keepOnlyActiveTabId) {
+  if (command === openMenuId) {
+    await openMenuOrMerge(tab?.windowId ?? (await browser.windows.getCurrent()).id);
+  } else if (command === keepOnlyActiveTabId) {
     await openPopupOn(tab?.windowId ?? (await browser.windows.getCurrent()).id, keepOnlyActiveTabId);
   } else if (command === mergeWindowsId) {
     await mergeWindows(tab?.windowId ?? (await browser.windows.getCurrent()).id);

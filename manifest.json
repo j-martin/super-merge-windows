@@ -41,6 +41,9 @@
     }
   ],
   "commands": {
+    "open-menu": {
+      "description": "Open the menu, or merge windows when the menu is already open"
+    },
     "keep-only-active-tab": {
       "description": "Close all other windows and tabs, keeping only the active tab"
     },

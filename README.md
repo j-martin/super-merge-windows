@@ -11,7 +11,9 @@ https://github.com/sindresorhus/merge-windows
 
 - **Toolbar menu:** click the toolbar button to pick an action. Use the arrow keys (or `j`/`k`) and
   `Enter`, or press the number shown next to the action. The same actions are in the toolbar button's
-  right-click menu, where the "Close" actions are grouped under "Close tabs".
+  right-click menu, where the "Close" actions are grouped under "Close tabs". To open the menu from the
+  keyboard, set a shortcut for "Open the menu, or merge windows when the menu is already open" in
+  `chrome://extensions/shortcuts`. Pressing it again while the menu is open merges the windows.
 - **Merge windows:** pick "Merge windows" in the menu or press `Cmd+Shift+L` / `Alt+Shift+M`. Duplicates
   are removed, tabs are sorted and every unlocked window is merged into the current one.
 - **Close tabs by domain:** pick "Close tabs by domain…" in the menu, select one or more domains with
